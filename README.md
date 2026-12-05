@@ -49,8 +49,21 @@ npm run auth:check   # shows whether email and Google sign-in are switched on
 
 ## Roles
 
-Everyone starts as a **student** (the database trigger ignores any role sent at sign-up). The API reads the role from the
-stored profile, never from the request. The last active admin can never be demoted or deactivated (enforced in the database).
+Every new sign-up (email or Google) starts as a **student** and has to fill in a one-time welcome form: name, **student or
+teacher**, and (for students) a school level. The form calls `PUT /api/users/onboarding`, which runs the database function
+`complete_bijakkidz_onboarding`:
+
+- it works **once** per account (a second try gets `409`), so people cannot switch to teacher later on their own;
+- **admin can never be chosen** there, and an existing teacher or admin keeps their role;
+- accounts that existed before this version are treated as already done, so they do not see the form.
+
+Only an administrator can make someone an admin, or change a role afterwards (People page, `PUT /api/users/:id/type`, or
+`npm run change-user-type -- email admin` for the first admin). The API reads the role from the stored profile, never from the
+request. The last active admin can never be demoted or deactivated (enforced in the database).
+
+> Because anyone can pick "teacher" in the form, a teacher is not verified. A teacher's quizzes are still never "official"
+> (guests can't play them), but if you want teachers approved by an admin first, change the form to request a role and let the People
+> page approve it.
 
 ## School levels
 
@@ -120,6 +133,7 @@ Send `Authorization: Bearer <Supabase access token>` when logged in.
 | POST | `/api/sessions/:id/answer` | logged in. `{ questionId, choice }`; returns `correct`, `correctIndex`, `heartsLeft`, `status` and, at the end, the `scorecard` |
 | POST | `/api/play/guest/start`, `/api/play/guest/answer` | anyone. Official quizzes. `{ quizId, choices[] }` replays the picks so far (rate limited: 120 per minute per IP) |
 | GET | `/api/attempts/mine` | logged in (history) |
+| PUT | `/api/users/onboarding` | logged in, once. `{ name, userType: "student" | "teacher", schoolLevel? }` |
 | GET, PUT, DELETE | `/api/users/profile`, `/api/users/account` | logged in |
 | GET | `/api/users/all` | admin |
 | PUT | `/api/users/:userId/type` | admin. `{ userType: "student" | "teacher" | "admin" }` |

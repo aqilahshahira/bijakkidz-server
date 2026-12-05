@@ -36,6 +36,8 @@ const profile: ProfileRow = {
   provider: "email",
   user_type: "student",
   is_active: true,
+  onboarded: true,
+  school_level: null,
   hearts: 5,
   hearts_updated_at: "2026-01-01",
   coins: 0,
@@ -76,6 +78,7 @@ beforeEach(() => {
   jest.mocked(quizzes.openQuiz).mockResolvedValue({ id: "q" } as never);
   jest.mocked(attempts.listMyAttempts).mockResolvedValue([]);
   jest.mocked(users.getAllUsers).mockResolvedValue([]);
+  jest.mocked(users.completeOnboarding).mockResolvedValue({ onboarded: true } as never);
   jest.mocked(users.changeUserType).mockResolvedValue({} as never);
   jest.mocked(users.updateProfile).mockResolvedValue({} as never);
 });
@@ -84,6 +87,7 @@ const loginRoutes: [string, string][] = [
   ["get", "/api/auth/me"],
   ["get", "/api/quizzes/code/ABC234"],
   ["get", "/api/attempts/mine"],
+  ["put", "/api/users/onboarding"],
   ["post", "/api/sessions"],
   ["post", `/api/sessions/${QUIZ_ID}/answer`],
   ["get", "/api/users/profile"],

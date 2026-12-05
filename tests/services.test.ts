@@ -28,6 +28,8 @@ const user = (userType: AppUser["userType"], id: string): AppUser => ({
   provider: "email",
   userType,
   isActive: true,
+  onboarded: true,
+  schoolLevel: null,
   stats: playerStats({ hearts: 5, hearts_updated_at: "2026-01-01", coins: 0, xp: 0 } as never),
   createdAt: "",
   updatedAt: "",
@@ -218,6 +220,25 @@ describe("users", () => {
   test("the last admin cannot be removed", async () => {
     client.rpc.mockResolvedValue({ data: null, error: { message: "LAST_ADMIN" } });
     await expect(users.changeUserType(admin.id, { userType: "student" })).rejects.toMatchObject({ statusCode: 409 });
+  });
+  test("the welcome form saves name, student or teacher and school level, once", async () => {
+    const fresh = { ...student, onboarded: false };
+    client.rpc.mockResolvedValue({ data: [{ ...profileRow, user_type: "teacher", onboarded: true }], error: null });
+    await users.completeOnboarding({ name: " Ms Rina ", userType: "teacher", schoolLevel: "middle" }, fresh);
+    expect(client.rpc).toHaveBeenCalledWith("complete_bijakkidz_onboarding", { p_user_id: student.id, p_name: "Ms Rina", p_user_type: "teacher", p_school_level: "middle" });
+    await users.completeOnboarding({ name: "Sam", userType: "student" }, fresh);
+    expect(client.rpc).toHaveBeenLastCalledWith("complete_bijakkidz_onboarding", expect.objectContaining({ p_school_level: null }));
+  });
+  test("the welcome form never lets you pick admin, and checks every field", async () => {
+    const fresh = { ...student, onboarded: false };
+    for (const bad of [{ name: "Sam", userType: "admin" }, { name: "Sam", userType: "owner" }, { name: "Sam" }, { name: "S", userType: "student" }, { name: "", userType: "student" }, { name: "Sam", userType: "student", schoolLevel: "college" }])
+      await expect(users.completeOnboarding(bad, fresh)).rejects.toMatchObject({ statusCode: 400 });
+    expect(client.rpc).not.toHaveBeenCalledWith("complete_bijakkidz_onboarding", expect.anything());
+  });
+  test("the welcome form works only once", async () => {
+    await expect(users.completeOnboarding({ name: "Sam", userType: "teacher" }, student)).rejects.toMatchObject({ statusCode: 409 });
+    client.rpc.mockResolvedValue({ data: null, error: { message: "ALREADY_ONBOARDED" } });
+    await expect(users.completeOnboarding({ name: "Sam", userType: "teacher" }, { ...student, onboarded: false })).rejects.toMatchObject({ statusCode: 409 });
   });
   test("profile updates only change name and avatar", async () => {
     query.single.mockResolvedValue({ data: { ...profileRow, user_type: "student" }, error: null });

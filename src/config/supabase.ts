@@ -41,6 +41,8 @@ export function throwDatabaseError(error: {
     throw new HttpError(404, "User not found.");
   if (error.message.includes("INACTIVE_USER"))
     throw new HttpError(409, "Cannot change privileges of an inactive account.");
+  if (error.message.includes("ALREADY_ONBOARDED"))
+    throw new HttpError(409, "You have already filled in this form.");
   if (error.code === "23505")
     throw new HttpError(409, "This data has already been registered or processed.");
   if (["23502", "23503", "23514", "22P02"].includes(error.code ?? ""))

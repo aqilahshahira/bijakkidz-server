@@ -23,6 +23,8 @@ export function profileResponse(row: ProfileRow) {
     provider: row.provider,
     userType: row.user_type,
     isActive: row.is_active,
+    onboarded: row.onboarded,
+    schoolLevel: row.school_level,
     stats: playerStats(row),
     createdAt: row.created_at,
     updatedAt: row.updated_at,

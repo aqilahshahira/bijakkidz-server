@@ -23,3 +23,10 @@ export const deactivate = asyncHandler(async (req, res) => {
   await service.deactivateAccount(req.auth!.id);
   res.json({ success: true, message: "Account has been deactivated." });
 });
+export const onboarding = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    message: "Welcome to BijakKidz!",
+    data: { user: await service.completeOnboarding(req.body, req.auth!) },
+  });
+});

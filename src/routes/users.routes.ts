@@ -5,6 +5,7 @@ const router = Router();
 router.use(isAuthenticated);
 router.get("/profile", controller.profile);
 router.put("/profile", controller.updateProfile);
+router.put("/onboarding", controller.onboarding);
 router.delete("/account", controller.deactivate);
 router.get("/all", requireAdmin, controller.list);
 router.put("/:userId/type", requireAdmin, controller.changeType);

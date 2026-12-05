@@ -1,6 +1,8 @@
 import { getSupabase, throwDatabaseError } from "../config/supabase";
 import { profileResponse } from "../types/auth.types";
 import HttpError from "../utils/httpError";
+import type { AppUser } from "../types/auth.types";
+import { LEVELS, type Level } from "../types/quiz.types";
 import { objectBody, textField, uuid } from "../utils/input";
 
 export async function getAllUsers() {
@@ -46,4 +48,26 @@ export async function deactivateAccount(id: string) {
     p_user_id: id,
   });
   if (error) throwDatabaseError(error);
+}
+
+// The welcome form shown after sign-up: name, student or teacher, and (for students) a school level.
+// It works once per account, and "admin" can never be chosen here.
+export async function completeOnboarding(body: unknown, user: AppUser) {
+  const input = objectBody(body);
+  if (user.onboarded) throw new HttpError(409, "You have already filled in this form.");
+  const name = textField(input.name, "name", true, 80);
+  if (name.length < 2) throw new HttpError(400, "Your name needs at least 2 letters.");
+  if (input.userType !== "student" && input.userType !== "teacher")
+    throw new HttpError(400, "Choose student or teacher.");
+  const level = input.schoolLevel ?? null;
+  if (level !== null && !LEVELS.includes(level as Level))
+    throw new HttpError(400, "Choose elementary, middle or high school.");
+  const { data, error } = await getSupabase().rpc("complete_bijakkidz_onboarding", {
+    p_user_id: user.id,
+    p_name: name,
+    p_user_type: input.userType,
+    p_school_level: level as string | null,
+  });
+  if (error) throwDatabaseError(error);
+  return profileResponse(data![0]);
 }

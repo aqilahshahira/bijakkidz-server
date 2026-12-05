@@ -8,6 +8,8 @@ create table if not exists public.profiles (
     provider text not null default 'email',
     user_type text not null default 'student' check (user_type in ('student','teacher','admin')),
     is_active boolean not null default true,
+    onboarded boolean not null default true, -- false only for new sign-ups until they fill in the welcome form (the trigger sets it)
+    school_level text check (school_level in ('elementary','middle','high')),
     hearts integer not null default 5 check (hearts between 0 and 5),
     hearts_updated_at timestamptz not null default now(), -- when the next heart started counting down
     coins integer not null default 0 check (coins >= 0),
@@ -59,6 +61,10 @@ create table if not exists public.attempts (
 );
 
 -- Upgrade path for databases created by an earlier version of this file (all of this is a no-op on a fresh database).
+alter table public.profiles add column if not exists onboarded boolean not null default true; -- existing accounts do not get the welcome form
+alter table public.profiles add column if not exists school_level text;
+alter table public.profiles drop constraint if exists bijakkidz_profile_school_level;
+alter table public.profiles add constraint bijakkidz_profile_school_level check (school_level in ('elementary','middle','high'));
 alter table public.profiles add column if not exists hearts integer not null default 5;
 alter table public.profiles add column if not exists hearts_updated_at timestamptz not null default now();
 alter table public.profiles add column if not exists coins integer not null default 0;
@@ -113,15 +119,16 @@ create trigger bijakkidz_profiles_updated before update on public.profiles for e
 drop trigger if exists bijakkidz_quizzes_updated on public.quizzes;
 create trigger bijakkidz_quizzes_updated before update on public.quizzes for each row execute function public.bijakkidz_touch_updated_at();
 
--- Every new sign-up (email or Google) gets a student profile. Metadata can never grant a higher role;
--- an administrator promotes people to teacher or admin through the API or the change-user-type script.
+-- Every new sign-up (email or Google) gets a student profile and has to fill in the welcome form once
+-- (name, student or teacher, school level). Metadata can never grant a higher role; the choice is made through the API
+-- (complete_bijakkidz_onboarding below), and only an administrator can make someone an admin.
 create or replace function public.bijakkidz_handle_new_user() returns trigger
 language plpgsql security definer set search_path='' as $$
 begin
-    insert into public.profiles(id,email,name,avatar,provider)
+    insert into public.profiles(id,email,name,avatar,provider,onboarded)
     values (new.id,coalesce(new.email,''),
         left(coalesce(nullif(btrim(new.raw_user_meta_data->>'name'),''),nullif(btrim(new.raw_user_meta_data->>'full_name'),''),'User'),80),
-        coalesce(new.raw_user_meta_data->>'avatar_url',''),coalesce(new.raw_app_meta_data->>'provider','email'))
+        coalesce(new.raw_user_meta_data->>'avatar_url',''),coalesce(new.raw_app_meta_data->>'provider','email'),false)
     on conflict(id) do nothing;
     return new;
 end $$;
@@ -146,6 +153,25 @@ begin
     raise exception 'LAST_ADMIN';
   end if;
   return query update public.profiles set user_type=p_user_type where id=p_user_id returning *;
+end $$;
+
+-- The welcome form, once per account. Anyone may choose student or teacher here (and never admin);
+-- an existing teacher or admin keeps their role.
+create or replace function public.complete_bijakkidz_onboarding(p_user_id uuid,p_name text,p_user_type text,p_school_level text)
+returns setof public.profiles language plpgsql security invoker set search_path='' as $$
+declare target public.profiles;
+begin
+  if p_user_type not in ('student','teacher') then raise exception 'INVALID_USER_TYPE' using errcode='23514'; end if;
+  select * into target from public.profiles where id=p_user_id for update;
+  if not found then raise exception 'USER_NOT_FOUND'; end if;
+  if not target.is_active then raise exception 'INACTIVE_USER'; end if;
+  if target.onboarded then raise exception 'ALREADY_ONBOARDED'; end if;
+  return query update public.profiles set
+    name=btrim(p_name),
+    user_type=case when target.user_type='student' then p_user_type else target.user_type end,
+    school_level=p_school_level,
+    onboarded=true
+  where id=p_user_id returning *;
 end $$;
 
 create or replace function public.deactivate_bijakkidz_account(p_user_id uuid)
@@ -193,7 +219,7 @@ alter table public.quiz_sessions enable row level security;
 revoke all on table public.profiles,public.quizzes,public.attempts,public.quiz_sessions from anon,authenticated;
 grant usage on schema public to service_role;
 grant select,insert,update,delete on table public.profiles,public.quizzes,public.attempts,public.quiz_sessions to service_role;
-revoke all on function public.bijakkidz_touch_updated_at(),public.bijakkidz_handle_new_user(),public.set_bijakkidz_user_type(uuid,text),public.deactivate_bijakkidz_account(uuid),public.bijakkidz_apply_game_delta(uuid,integer,integer,integer) from public,anon,authenticated;
-grant execute on function public.set_bijakkidz_user_type(uuid,text),public.deactivate_bijakkidz_account(uuid),public.bijakkidz_apply_game_delta(uuid,integer,integer,integer) to service_role;
+revoke all on function public.bijakkidz_touch_updated_at(),public.bijakkidz_handle_new_user(),public.set_bijakkidz_user_type(uuid,text),public.deactivate_bijakkidz_account(uuid),public.bijakkidz_apply_game_delta(uuid,integer,integer,integer),public.complete_bijakkidz_onboarding(uuid,text,text,text) from public,anon,authenticated;
+grant execute on function public.set_bijakkidz_user_type(uuid,text),public.deactivate_bijakkidz_account(uuid),public.bijakkidz_apply_game_delta(uuid,integer,integer,integer),public.complete_bijakkidz_onboarding(uuid,text,text,text) to service_role;
 notify pgrst,'reload schema';
 commit;

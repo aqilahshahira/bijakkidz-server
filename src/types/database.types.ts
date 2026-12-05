@@ -10,6 +10,8 @@ export type ProfileRow = {
   provider: string;
   user_type: UserType;
   is_active: boolean;
+  onboarded: boolean;
+  school_level: Level | null;
   hearts: number;
   hearts_updated_at: string;
   coins: number;
@@ -96,6 +98,10 @@ export interface Database {
       };
       bijakkidz_apply_game_delta: {
         Args: { p_user_id: string; p_hearts_lost: number; p_coins: number; p_xp: number };
+        Returns: ProfileRow[];
+      };
+      complete_bijakkidz_onboarding: {
+        Args: { p_user_id: string; p_name: string; p_user_type: string; p_school_level: string | null };
         Returns: ProfileRow[];
       };
       deactivate_bijakkidz_account: {

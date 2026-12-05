@@ -122,6 +122,27 @@ const player = async () => (await db.query<{ hearts: number; coins: number; xp: 
 const delta = (lost: number, coins: number, xp: number) =>
   db.query<{ hearts: number; coins: number; xp: number; hearts_updated_at: string }>("select * from public.bijakkidz_apply_game_delta($1,$2,$3,$4)", [studentId, lost, coins, xp]);
 
+test("new sign-ups must fill in the welcome form; they choose student or teacher, once, never admin", async () => {
+  const flag = async () => (await db.query<{ onboarded: boolean }>("select onboarded from public.profiles where id=$1", [studentId])).rows[0].onboarded;
+  assert.equal(await flag(), false); // the sign-up trigger sets this
+  const submit = (name: string, type: string, level: string | null) =>
+    db.query<{ user_type: string; name: string; school_level: string | null; onboarded: boolean }>("select * from public.complete_bijakkidz_onboarding($1,$2,$3,$4)", [studentId, name, type, level]);
+  await assert.rejects(submit("Sam", "admin", null), /INVALID_USER_TYPE/);
+  await assert.rejects(submit("Sam", "owner", null), /INVALID_USER_TYPE/);
+  await assert.rejects(submit("Sam", "student", "college"), /check/i);
+  assert.equal(await flag(), false); // nothing changed by the failed tries
+  const done = (await submit("  Ms Rina ", "teacher", "middle")).rows[0];
+  assert.deepEqual({ type: done.user_type, name: done.name, level: done.school_level, onboarded: done.onboarded }, { type: "teacher", name: "Ms Rina", level: "middle", onboarded: true });
+  await assert.rejects(submit("Sam", "student", null), /ALREADY_ONBOARDED/); // cannot switch afterwards
+  await assert.rejects(db.query("select * from public.complete_bijakkidz_onboarding('99999999-9999-4999-8999-999999999999','Sam','student',null)"), /USER_NOT_FOUND/);
+});
+
+test("an admin who fills in the form keeps the admin role", async () => {
+  await db.query("update public.profiles set user_type='admin' where id=$1", [studentId]);
+  const r = (await db.query<{ user_type: string }>("select * from public.complete_bijakkidz_onboarding($1,'Boss','student','high')", [studentId])).rows[0];
+  assert.equal(r.user_type, "admin");
+});
+
 test("a new player has 5 hearts, 0 coins and 0 XP", async () => {
   assert.deepEqual(await player(), { hearts: 5, coins: 0, xp: 0 });
 });
@@ -202,6 +223,9 @@ test("a database created by the previous version is upgraded in place", async ()
   assert.deepEqual(p, { hearts: 5, coins: 0, xp: 0 });
   const upgraded = await old.query<{ ok: boolean }>("select questions_updated_at is not null as ok from public.quizzes");
   assert.equal(upgraded.rows[0].ok, true); // old quizzes get a questions_updated_at, so their results can be counted
+  assert.equal((await old.query<{ onboarded: boolean }>("select onboarded from public.profiles")).rows[0].onboarded, true); // existing accounts skip the welcome form
+  await old.query("insert into auth.users values ('77777777-7777-4777-8777-777777777777','new@example.test','{\"name\":\"New\"}','{}')");
+  assert.equal((await old.query<{ onboarded: boolean }>("select onboarded from public.profiles where email='new@example.test'")).rows[0].onboarded, false);
   assert.equal((await old.query<{ level: string }>("select level from public.quizzes")).rows[0].level, "elementary");
   assert.deepEqual((await old.query("select level,coins,hearts_lost,status,points from public.attempts")).rows[0], { level: "elementary", coins: 0, hearts_lost: 0, status: "completed", points: 10 });
   await old.exec(schema); // and it can run again
